@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View, Text, Image, TouchableOpacity, ScrollView, StyleSheet, StatusBar,
   Modal, TextInput, FlatList, Share, Alert, ActivityIndicator
@@ -8,12 +8,16 @@ import { Heart, Search, SlidersHorizontal, ArrowUpDown, LogOut, Share2 } from 'l
 import { useAuth } from '../../authContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useWishlist } from '../../context/WishlistContext';
-import { getApprovedFarmhouses, Farmhouse as FarmhouseType } from '../../services/farmhouseService';
+import { Farmhouse as FarmhouseType } from '../../types/navigation';
+import { useAvailableFarmhouses } from '../../GlobalDataContext';
 
 export default function ExploreScreen({ navigation }: any) {
   const { user, logout } = useAuth();
   const { colors, isDark } = useTheme();
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
+  
+  // Use the GlobalDataContext hook instead of local state
+  const { data: farmhouses, loading, error } = useAvailableFarmhouses();
 
   const [searchText, setSearchText] = useState('');
   const [sortBy, setSortBy] = useState('name');
@@ -25,39 +29,19 @@ export default function ExploreScreen({ navigation }: any) {
     maxPrice: '',
     minCapacity: '',
   });
-  const [farmhouses, setFarmhouses] = useState<FarmhouseType[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadFarmhouses();
-  }, []);
-
-  const loadFarmhouses = async () => {
-    try {
-      setLoading(true);
-      // This function correctly fetches only 'approved' farmhouses
-      const data = await getApprovedFarmhouses();
-      setFarmhouses(data);
-    } catch (error) {
-      console.error('Error loading farmhouses:', error);
-      Alert.alert('Error', 'Could not load farmhouses');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const toggleWishlist = async (id: string) => {
-    if (isInWishlist(id)) {
-      await removeFromWishlist(id);
+  const toggleWishlist = async (farmhouse: FarmhouseType) => {
+    if (isInWishlist(farmhouse.id)) {
+      await removeFromWishlist(farmhouse.id);
     } else {
-      await addToWishlist(id);
+      await addToWishlist(farmhouse.id);
     }
   };
 
   const handleShare = async (farmhouse: FarmhouseType) => {
     try {
       await Share.share({
-        message: `Check out ${farmhouse.name} in ${farmhouse.location}! Starting from ₹${farmhouse.price}/night.`,
+        message: `Check out ${farmhouse.name} in ${farmhouse.location}! Starting from ₹${farmhouse.weeklyNight}/night.`,
         title: farmhouse.name,
       });
     } catch (error) {
@@ -88,21 +72,23 @@ export default function ExploreScreen({ navigation }: any) {
     if (searchText) {
       result = result.filter(f =>
         (f.name || '').toLowerCase().includes(searchText.toLowerCase()) ||
-        (f.location || '').toLowerCase().includes(searchText.toLowerCase())
+        (f.location || '').toLowerCase().includes(searchText.toLowerCase()) ||
+        (f.city || '').toLowerCase().includes(searchText.toLowerCase())
       );
     }
 
     if (filters.location) {
       result = result.filter(f =>
-        (f.location || '').toLowerCase().includes(filters.location.toLowerCase())
+        (f.location || '').toLowerCase().includes(filters.location.toLowerCase()) ||
+        (f.city || '').toLowerCase().includes(filters.location.toLowerCase())
       );
     }
 
     if (filters.minPrice) {
-      result = result.filter(f => f.price >= parseInt(filters.minPrice));
+      result = result.filter(f => f.weeklyNight >= parseInt(filters.minPrice));
     }
     if (filters.maxPrice) {
-      result = result.filter(f => f.price <= parseInt(filters.maxPrice));
+      result = result.filter(f => f.weeklyNight <= parseInt(filters.maxPrice));
     }
 
     if (filters.minCapacity) {
@@ -111,10 +97,10 @@ export default function ExploreScreen({ navigation }: any) {
 
     switch (sortBy) {
       case 'price-low':
-        result.sort((a, b) => a.price - b.price);
+        result.sort((a, b) => a.weeklyNight - b.weeklyNight);
         break;
       case 'price-high':
-        result.sort((a, b) => b.price - a.price);
+        result.sort((a, b) => b.weeklyNight - a.weeklyNight);
         break;
       case 'capacity-low':
         result.sort((a, b) => a.capacity - b.capacity);
@@ -139,9 +125,9 @@ export default function ExploreScreen({ navigation }: any) {
       onPress={() => navigation.navigate('FarmhouseDetail', { farmhouse: item })}
     >
       <View style={styles.imageContainer}>
-        <Image 
-          source={{ uri: item.photos?.[0] || 'https://via.placeholder.com/400x300' }} 
-          style={styles.propertyImage} 
+        <Image
+          source={{ uri: item.photos?.[0] || 'https://via.placeholder.com/400x300' }}
+          style={styles.propertyImage}
         />
 
         <View style={styles.imageActions}>
@@ -153,13 +139,13 @@ export default function ExploreScreen({ navigation }: any) {
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={() => toggleWishlist(item.id)}
+            onPress={() => toggleWishlist(item)}
             style={styles.actionButton}
           >
-            <Heart 
-              size={18} 
-              color={isInWishlist(item.id) ? "#EF4444" : "#666"} 
-              fill={isInWishlist(item.id) ? "#EF4444" : "transparent"} 
+            <Heart
+              size={18}
+              color={isInWishlist(item.id) ? "#EF4444" : "#666"}
+              fill={isInWishlist(item.id) ? "#EF4444" : "transparent"}
             />
           </TouchableOpacity>
         </View>
@@ -167,20 +153,41 @@ export default function ExploreScreen({ navigation }: any) {
 
       <View style={styles.propertyDetails}>
         <View style={styles.titleRow}>
-          <Text style={[styles.propertyTitle, { color: colors.text }]}>{item.name}</Text>
+          <Text style={[styles.propertyTitle, { color: colors.text }]} numberOfLines={1}>
+            {item.name}
+          </Text>
           <View style={styles.ratingContainer}>
             <Text style={styles.star}>★</Text>
-            <Text style={[styles.rating, { color: colors.text }]}>{item.rating || 4.5}</Text>
+            <Text style={[styles.rating, { color: colors.text }]}>
+              {item.rating?.toFixed(1) || '4.5'}
+            </Text>
           </View>
         </View>
-        <Text style={[styles.distance, { color: colors.placeholder }]}>{item.location}</Text>
+        <Text style={[styles.distance, { color: colors.placeholder }]} numberOfLines={1}>
+          {item.location}
+        </Text>
         <View style={styles.priceCapacityRow}>
-          <Text style={[styles.price, { color: colors.buttonBackground }]}>₹{item.price}/night</Text>
-          <Text style={[styles.capacity, { color: colors.placeholder }]}>Up to {item.capacity}</Text>
+          <Text style={[styles.price, { color: colors.buttonBackground }]}>
+            ₹{item.weekendNight}/night
+          </Text>
+          <Text style={[styles.capacity, { color: colors.placeholder }]}>
+            Up to {item.capacity} guests
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
   );
+
+  if (error) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.errorContainer}>
+          <Text style={[styles.errorText, { color: colors.text }]}>Failed to load farmhouses</Text>
+          <Text style={[styles.errorSubText, { color: colors.placeholder }]}>{error}</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -189,7 +196,9 @@ export default function ExploreScreen({ navigation }: any) {
       <View style={styles.header}>
         <View style={styles.userInfo}>
           <Text style={[styles.greeting, { color: colors.placeholder }]}>Welcome back,</Text>
-          <Text style={[styles.userName, { color: colors.text }]}>{user?.displayName || 'User'}!</Text>
+          <Text style={[styles.userName, { color: colors.text }]}>
+            {user?.displayName || 'User'}!
+          </Text>
         </View>
         <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
           <LogOut size={20} color="#EF4444" />
@@ -201,7 +210,7 @@ export default function ExploreScreen({ navigation }: any) {
           <Search size={20} color={colors.placeholder} />
           <TextInput
             style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Search farmhouses..."
+            placeholder="Search by name or area..."
             placeholderTextColor={colors.placeholder}
             value={searchText}
             onChangeText={setSearchText}
@@ -243,6 +252,7 @@ export default function ExploreScreen({ navigation }: any) {
         />
       )}
 
+      {/* Sort Modal */}
       <Modal visible={showSortModal} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.cardBackground }]}>
@@ -284,6 +294,7 @@ export default function ExploreScreen({ navigation }: any) {
         </View>
       </Modal>
 
+      {/* Filter Modal */}
       <Modal visible={showFilterModal} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <ScrollView style={[styles.filterModalContent, { backgroundColor: colors.cardBackground }]}>
@@ -363,14 +374,14 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 14 },
   iconButton: { width: 44, height: 44, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   listContent: { paddingHorizontal: 16, paddingBottom: 20 },
-  propertyCard: { borderRadius: 16, overflow: 'hidden', marginBottom: 24, borderWidth: 1 },
+  propertyCard: { borderRadius: 16, overflow: 'hidden', marginBottom: 24, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
   imageContainer: { position: 'relative' },
   propertyImage: { width: '100%', height: 200 },
   imageActions: { position: 'absolute', top: 12, right: 12, flexDirection: 'row', gap: 8 },
   actionButton: { backgroundColor: 'rgba(255, 255, 255, 0.9)', borderRadius: 20, padding: 8 },
   propertyDetails: { padding: 16 },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 },
-  propertyTitle: { flex: 1, fontSize: 16, fontWeight: '600' },
+  propertyTitle: { flex: 1, fontSize: 16, fontWeight: '600', marginRight: 8 },
   ratingContainer: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   star: { color: '#FCD34D', fontSize: 14 },
   rating: { fontSize: 14, fontWeight: '500' },
@@ -380,6 +391,9 @@ const styles = StyleSheet.create({
   capacity: { fontSize: 14 },
   emptyContainer: { alignItems: 'center', marginTop: 50 },
   emptyText: { fontSize: 16 },
+  errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
+  errorText: { fontSize: 18, fontWeight: '600', marginBottom: 8 },
+  errorSubText: { fontSize: 14, textAlign: 'center' },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
   loadingText: { marginTop: 12, fontSize: 16 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
